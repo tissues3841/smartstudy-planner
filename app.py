@@ -5,9 +5,11 @@ from datetime import date
 
 from database import (
     init_db,
+    ensure_progress_column,
     add_task,
     get_tasks,
-    delete_task
+    delete_task,
+    update_progress
 )
 from scheduler import generate_schedule
 
@@ -18,6 +20,7 @@ st.set_page_config(
 )
 
 init_db()
+ensure_progress_column()
 
 st.title("📚 SmartStudy Planner")
 st.subheader("大學生智慧課業排程系統")
@@ -78,6 +81,43 @@ if tasks:
     )
 
     st.dataframe(df, use_container_width=True)
+
+    st.subheader("📈 任務進度")
+
+    for task in tasks:
+        total = float(task[3])
+        done = float(task[5] or 0)
+        remaining = max(0.0, total - done)
+        ratio = min(done / total, 1.0) if total > 0 else 0.0
+        st.write(
+            f"**{task[1]}**　已完成 {done:g} / {total:g} 小時，剩餘 {remaining:g} 小時"
+        )
+        st.progress(ratio)
+
+    st.subheader("✏️ 更新完成進度")
+
+    progress_options = {f"{t[0]} - {t[1]}": t for t in tasks}
+
+    selected_progress = st.selectbox(
+        "選擇要更新的任務",
+        options=list(progress_options.keys()),
+        key="progress_select"
+    )
+
+    chosen = progress_options[selected_progress]
+
+    new_done = st.number_input(
+        "累計已完成工時（小時）",
+        min_value=0.0,
+        max_value=float(chosen[3]),
+        value=min(float(chosen[5] or 0), float(chosen[3])),
+        step=0.5,
+        key=f"progress_input_{chosen[0]}"
+    )
+
+    if st.button("更新進度"):
+        update_progress(chosen[0], new_done)
+        st.rerun()
 
     st.subheader("🗑️ 刪除任務")
 
