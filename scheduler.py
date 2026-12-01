@@ -29,6 +29,12 @@ def generate_schedule(tasks, available_hours):
             deadline, "%Y-%m-%d"
         ).date()
 
+        if end_date < today:
+            warnings.append(
+                f"{name}：截止日 {deadline} 已過期，無法安排"
+            )
+            continue
+
         remaining = max(0, hours - completed)
         current_day = today
 

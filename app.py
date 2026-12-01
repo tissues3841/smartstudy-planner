@@ -1,5 +1,4 @@
-﻿
-import streamlit as st
+﻿import streamlit as st
 import pandas as pd
 from datetime import date
 
@@ -12,6 +11,7 @@ from database import (
     update_progress
 )
 from scheduler import generate_schedule
+from notifier import build_daily_message, send_discord
 
 st.set_page_config(
     page_title="SmartStudy Planner",
@@ -25,6 +25,9 @@ ensure_progress_column()
 st.title("📚 SmartStudy Planner")
 st.subheader("大學生智慧課業排程系統")
 
+# ---------------------------------------------------------
+# 新增任務
+# ---------------------------------------------------------
 st.header("➕ 新增任務")
 
 with st.form("task_form"):
@@ -59,10 +62,15 @@ if submitted:
             hours,
             priority
         )
+        st.session_state.pop("last_schedule", None)
+        st.session_state.pop("last_warnings", None)
         st.success("任務已成功儲存！")
     else:
         st.warning("請輸入任務名稱！")
 
+# ---------------------------------------------------------
+# 任務清單、進度、刪除
+# ---------------------------------------------------------
 st.header("📋 目前任務清單")
 
 tasks = get_tasks()
@@ -90,7 +98,8 @@ if tasks:
         remaining = max(0.0, total - done)
         ratio = min(done / total, 1.0) if total > 0 else 0.0
         st.write(
-            f"**{task[1]}**　已完成 {done:g} / {total:g} 小時，剩餘 {remaining:g} 小時"
+            f"**{task[1]}**　已完成 {done:g} / {total:g} 小時，"
+            f"剩餘 {remaining:g} 小時"
         )
         st.progress(ratio)
 
@@ -117,6 +126,8 @@ if tasks:
 
     if st.button("更新進度"):
         update_progress(chosen[0], new_done)
+        st.session_state.pop("last_schedule", None)
+        st.session_state.pop("last_warnings", None)
         st.rerun()
 
     st.subheader("🗑️ 刪除任務")
@@ -133,12 +144,16 @@ if tasks:
 
     if st.button("刪除選取任務"):
         delete_task(options[selected])
+        st.session_state.pop("last_schedule", None)
+        st.session_state.pop("last_warnings", None)
         st.rerun()
 
 else:
     st.info("目前還沒有任務，請先新增一筆。")
 
-    
+# ---------------------------------------------------------
+# 智慧讀書排程
+# ---------------------------------------------------------
 st.divider()
 
 st.header("📅 智慧讀書排程")
@@ -172,29 +187,61 @@ if st.button("🚀 自動產生讀書計畫"):
 
     if not tasks:
         st.warning("請先新增至少一項任務！")
-
     else:
         schedule, warnings = generate_schedule(
             tasks,
             available_hours
         )
 
-        st.subheader("你的讀書計畫")
+        # 記住排程結果，讓後續按鈕（例如傳送 Discord）也能使用
+        st.session_state["last_schedule"] = schedule
+        st.session_state["last_warnings"] = warnings
 
-        if schedule:
-            df_schedule = pd.DataFrame(schedule)
-            st.dataframe(
-                df_schedule,
-                use_container_width=True,
-                hide_index=True
-            )
+# 只要有排程結果就顯示（不受其他按鈕影響）
+if "last_schedule" in st.session_state:
+    schedule = st.session_state["last_schedule"]
+    warnings = st.session_state["last_warnings"]
+
+    st.subheader("你的讀書計畫")
+
+    if schedule:
+        df_schedule = pd.DataFrame(schedule)
+        st.dataframe(
+            df_schedule,
+            use_container_width=True,
+            hide_index=True
+        )
+    else:
+        st.info("目前沒有可安排的任務時數。")
+
+    if warnings:
+        st.error("⚠️ 部分任務無法如期安排")
+
+        for warning in warnings:
+            st.write(warning)
+    else:
+        st.success("所有剩餘任務工時皆已安排完成！")
+
+# ---------------------------------------------------------
+# Discord 提醒
+# ---------------------------------------------------------
+st.divider()
+
+st.header("🔔 Discord 提醒")
+
+if "last_schedule" in st.session_state:
+    preview = build_daily_message(
+        st.session_state["last_schedule"],
+        st.session_state["last_warnings"]
+    )
+
+    st.text(preview)
+
+    if st.button("📨 傳送到 Discord"):
+        ok, info = send_discord(preview)
+        if ok:
+            st.success(info)
         else:
-            st.info("目前沒有可安排的任務時數。")
-
-        if warnings:
-            st.error("⚠️ 部分任務無法如期安排")
-
-            for warning in warnings:
-                st.write(warning)
-        else:
-            st.success("所有剩餘任務工時皆已安排完成！")
+            st.error(info)
+else:
+    st.info("請先按上方「自動產生讀書計畫」，再傳送提醒。")
