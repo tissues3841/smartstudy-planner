@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 DB_NAME = "smartstudy.db"
@@ -79,3 +80,51 @@ def update_progress(task_id, completed_hours):
             (completed_hours, task_id)
         )
         return True
+
+
+# ---------------------------------------------------------
+# Settings (key/value) stored in the same database
+# ---------------------------------------------------------
+def _ensure_settings_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    """)
+
+
+def get_setting(key, default=None):
+    with get_connection() as conn:
+        _ensure_settings_table(conn)
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            (key,)
+        ).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    with get_connection() as conn:
+        _ensure_settings_table(conn)
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+            (key, str(value))
+        )
+
+
+def load_available_hours():
+    """Return the saved 7 daily study hours (Mon..Sun), default 2.0 each."""
+    raw = get_setting("available_hours")
+    if raw:
+        try:
+            values = json.loads(raw)
+            if len(values) == 7:
+                return [float(v) for v in values]
+        except (ValueError, TypeError):
+            pass
+    return [2.0] * 7
+
+
+def save_available_hours(values):
+    set_setting("available_hours", json.dumps([float(v) for v in values]))

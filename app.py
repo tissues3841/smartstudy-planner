@@ -1,6 +1,6 @@
 ﻿import streamlit as st
 import pandas as pd
-from datetime import date
+from datetime import date, time as dtime
 
 from database import (
     init_db,
@@ -8,7 +8,11 @@ from database import (
     add_task,
     get_tasks,
     delete_task,
-    update_progress
+    update_progress,
+    get_setting,
+    set_setting,
+    load_available_hours,
+    save_available_hours
 )
 from scheduler import generate_schedule
 from notifier import build_daily_message, send_discord
@@ -23,7 +27,7 @@ init_db()
 ensure_progress_column()
 
 st.title("📚 SmartStudy Planner")
-st.subheader("大學生智慧課業排程系統")
+st.subheader("智慧課業排程系統")
 
 # ---------------------------------------------------------
 # 新增任務
@@ -165,6 +169,7 @@ weekdays = [
     "星期四", "星期五", "星期六", "星期日"
 ]
 
+saved_hours = load_available_hours()
 available_hours = []
 
 cols = st.columns(7)
@@ -175,11 +180,15 @@ for i, day in enumerate(weekdays):
             day,
             min_value=0.0,
             max_value=24.0,
-            value=2.0,
+            value=saved_hours[i],
             step=0.5,
             key=f"hours_{i}"
         )
         available_hours.append(h)
+
+if st.button("💾 儲存每日可用時間"):
+    save_available_hours(available_hours)
+    st.success("已儲存，自動提醒也會使用這組時間。")
 
 if st.button("🚀 自動產生讀書計畫"):
 
@@ -223,7 +232,57 @@ if "last_schedule" in st.session_state:
         st.success("所有剩餘任務工時皆已安排完成！")
 
 # ---------------------------------------------------------
-# Discord 提醒
+# 自動提醒設定
+# ---------------------------------------------------------
+st.divider()
+
+st.header("⏰ 自動提醒設定")
+
+try:
+    start_hour, start_minute = map(
+        int, get_setting("study_start_time", "19:00").split(":")
+    )
+except ValueError:
+    start_hour, start_minute = 19, 0
+
+try:
+    saved_lead = int(get_setting("reminder_lead_minutes", "15"))
+except ValueError:
+    saved_lead = 15
+
+reminder_enabled = st.checkbox(
+    "啟用自動提醒",
+    value=get_setting("reminder_enabled", "1") == "1"
+)
+
+study_start = st.time_input(
+    "每天開始讀書的時間",
+    value=dtime(start_hour, start_minute),
+    step=300
+)
+
+lead_minutes = st.number_input(
+    "提前幾分鐘提醒",
+    min_value=1,
+    max_value=180,
+    value=saved_lead,
+    step=5
+)
+
+if st.button("💾 儲存提醒設定"):
+    set_setting("reminder_enabled", "1" if reminder_enabled else "0")
+    set_setting("study_start_time", study_start.strftime("%H:%M"))
+    set_setting("reminder_lead_minutes", int(lead_minutes))
+    set_setting("last_reminder_date", "")
+    st.success("提醒設定已儲存！")
+
+st.caption(
+    "提醒由背景程式 reminder.py 傳送，網站不需要開著。"
+    "電腦要開機並登入，且已設定工作排程器。"
+)
+
+# ---------------------------------------------------------
+# Discord 提醒（手動傳送）
 # ---------------------------------------------------------
 st.divider()
 
